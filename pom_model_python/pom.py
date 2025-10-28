@@ -5,7 +5,7 @@ from scipy.integrate import solve_ivp
 
 
 from pom_model.calculations import (
-    calculate_particle_sinking_rate,
+    # calculate_particle_sinking_rate,
     update_particle_radius_values_myRK13,
     calculate_depth_based_temp_FIXME,
     calculate_depth_based_attatchment,
@@ -19,6 +19,7 @@ from pom_model.calculations import (
     calculate_cell_density_on_particle_surface
 
 )
+from pom_model.sinking_rate import calculate_particle_sinking_rate
 from pom_model.constants import (
     DEFAULT_BACTERIAL_GROUP_COUNT,
     DEFAULT_DEPTH_OF_FORMATION,
@@ -135,6 +136,7 @@ def particle_based_carbon_dynamics(
     f_mult_vol = calculate_f_mult_vol(particulate_organic_matter) # dropped rs_3_minus_d??
     cutoff = calculate_cutoff_FIXME(rs_3_minus_d, FRACTAL_DIMENSION_AGGREGATE)
     particle_radius = calculate_particle_radius(f_mult_vol, cutoff, rs_3_minus_d)
+    
     # use default particle density?
     # is this the only place the sherwood number is used?
     Ws_rk, diffloss, sherwood_nu = update_particle_radius_values_myRK13(particle_radius, cutoff, rs_3_minus_d, schmidt_number)
@@ -188,7 +190,7 @@ def run_model(PATCH, timesteps=None):
         if i % 10 == 0:
             print(f"Step {i} starting")
         
-        carbon_conc_array = create_vector(NPATCH=PATCH, bacterial_group_count=bacterial_group_count, timestep=i)
+        carbon_conc_array = create_vector(NPATCH=PATCH, timestep=i, bacterial_group_count=bacterial_group_count)
         timespan = (PATCH["time"][i], PATCH["time"][i] + dt) 
         
         # my_func = partial(particle_based_carbon_dynamics, timespan, carbon_conc_array, new_attached_cells=PATCH["new_cells"][i], bacterial_group_count=bacterial_group_count, kmom=K_LMWOM)
@@ -232,6 +234,7 @@ def run_model(PATCH, timesteps=None):
         rs_3_minus_d = calculate_rs_3_minus_d_FIXME(mu=mu, Af=PARTICLE_GEOMETRY, c_avg_pa_ref=DEFAULT_PARTICLE_DENSITY, fluid_density=SEAWATER_DENISTY, fractal_dimension=FRACTAL_DIMENSION_AGGREGATE)
         cutoff = calculate_cutoff_FIXME(rs_3_minus_d, FRACTAL_DIMENSION_AGGREGATE)
         sinking_rate = calculate_particle_sinking_rate(curr_particle_radius, cutoff, rs_3_minus_d)
+        
         curr_pom = PATCH["pom"][i] # ; %uM.particle-1 
         f_mult_vol = calculate_f_mult_vol(curr_pom) # f*vol
 

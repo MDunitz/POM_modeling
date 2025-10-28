@@ -84,7 +84,8 @@ DEFAULT_TEMP_ARRHENIUS_MODIFICATION = -4E3 # unitless described as temperature m
 DEFAULT_VISCOSITY = 1E-2  # cm2.s-1 (Kioebe 2001) KINEMATIC?
 
 
-
+DEFAULT_SINKING_RATE = 0.0012 # m/s 
+ref_particle_volume = 1e-3 # ???
 
 """
 FIXME

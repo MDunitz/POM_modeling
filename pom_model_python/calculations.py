@@ -1,27 +1,27 @@
 
-from scipy.integrate import solve_ivp
-
 import numpy as np
 from pom_model.constants import (
     CELL_CARBON, 
+    CONFIG,
+    DEFAULT_DEPTH_OF_FORMATION, 
     DEFAULT_FREE_LIVING_BACTERIA_CONCENTRATION, 
-    REFERENCE_TEMP, 
+    DEFAULT_MOTILITY, 
+    DEFAULT_PARTICLE_DENSITY, 
+    DEFAULT_SINKING_RATE,
     DEFAULT_TEMP_ARRHENIUS_MODIFICATION, 
     DEFAULT_TEMP_COEFF, 
-    PARTICLE_GEOMETRY, 
-    GLUCOSE_DIFFUSION, 
     DEFAULT_VISCOSITY, 
-    DEFAULT_DEPTH_OF_FORMATION, 
-    DEFAULT_MOTILITY, 
-    SEAWATER_DENISTY,  
-    DEFAULT_PARTICLE_DENSITY, 
-    mu, 
     FRACTAL_DIMENSION_AGGREGATE, 
     FRACTAL_DIMENSTION_SMALL_PARTICLE, 
-    VARY_TEMP, 
-    PROPORTION_NON_ORGANIC_C,
+    GLUCOSE_DIFFUSION, 
     K_LMWOM,
-    CONFIG
+    mu, 
+    PARTICLE_GEOMETRY, 
+    PROPORTION_NON_ORGANIC_C,
+    ref_particle_volume,
+    REFERENCE_TEMP, 
+    SEAWATER_DENISTY,  
+    VARY_TEMP
 )
 from helper_constants import GRAVITY, HOURS_PER_DAY, SECONDS_PER_HOUR
 from helper_conversions import SURFACE_AREA, C_TO_K, cm_per_s_TO_m_per_day
@@ -78,23 +78,19 @@ def calculate_rs_3_minus_d_FIXME(
         c_avg_pa_ref=DEFAULT_PARTICLE_DENSITY, 
         fluid_density=SEAWATER_DENISTY, 
         fractal_dimension=FRACTAL_DIMENSION_AGGREGATE):
-    sinking_rate = 0.0012 # m/s 
-    ref_particle_volume = 1e-3
-    # FIXME pull out stokes law
+    # FIXME stokes law?
     if fractal_dimension>1:
-        hold = sinking_rate*18*mu
+        hold = DEFAULT_SINKING_RATE*18*mu
         density_diff = round(c_avg_pa_ref-fluid_density, 4)
         x_var = GRAVITY*Af*density_diff*1000
-        fractal_volume = round(ref_particle_volume**(fractal_dimension-1), 8)
+        fractal_volume = ref_particle_volume**(fractal_dimension-1)
         something = hold/(x_var*fractal_volume) # rs is in meter; in which the reference particle is 1e-3 m with 0.0012 m/s sinking rate
     else:
         print(mu, Af, fluid_density, c_avg_pa_ref)
 
-    # rs_3_minus_d=0.0012*18*mu/(g*Af*(c_avg_pa_ref-fluid_density_ref)*1000*(1e-3)^(D_Omand-1));%rs is in meter; in which the reference particle is 1e-3 m with 0.0012 m/s sinking rate
-
     return something
 
-# FIXME rename
+# FIXME rename -- fraction 
 def calculate_f_mult_vol(new_c_avg_pa):
     # FIXME Separate function and conversion
     return new_c_avg_pa/PROPORTION_NON_ORGANIC_C/(DEFAULT_PARTICLE_DENSITY/12*1000);
@@ -103,7 +99,8 @@ def calculate_f_mult_vol(new_c_avg_pa):
 # cm, aka radius of the sub-unit
 def calculate_cutoff_FIXME(rs_3_minus_d, fractal_dimension):
     if fractal_dimension < 3:
-        return 100*rs_3_minus_d**(1/(3-fractal_dimension))
+        cutoff_in_meters = rs_3_minus_d**(1/(3-fractal_dimension))
+        return cutoff_in_meters * 100 # convert to cm
     else:
         return 'bahhhh'
 
@@ -118,18 +115,14 @@ def update_particle_radius_values_myRK13(particle_radius, cut_off, rs_3_minus_d,
     if not particle_density:
         particle_density = CONFIG["particle_density"]
     # TODO break up into named functions (stokes law and unit change)
-    w_aggregate = GRAVITY * PARTICLE_GEOMETRY * (particle_density - SEAWATER_DENISTY) * 1000 * (particle_radius / 100)**(FRACTAL_DIMENSION_AGGREGATE - 1) * rs_3_minus_d / (18 * mu) * 100
-    w_smallpa = GRAVITY * PARTICLE_GEOMETRY * (particle_density - SEAWATER_DENISTY) * 1000 * (particle_radius / 100)**(FRACTAL_DIMENSTION_SMALL_PARTICLE - 1) / (18 * mu) * 100
-
-
     # can this be represented as a sigmoid function? would that change the performance?
     if particle_radius <= cut_off:
-        Ws_cms = w_smallpa  # cm/s
+        Ws_cms = GRAVITY * PARTICLE_GEOMETRY * (particle_density - SEAWATER_DENISTY) * 1000 * (particle_radius / 100)**(FRACTAL_DIMENSTION_SMALL_PARTICLE - 1) / (18 * mu) * 100  # cm/s
     else:
-        Ws_cms = w_aggregate  # cm/s
+        Ws_cms = GRAVITY * PARTICLE_GEOMETRY * (particle_density - SEAWATER_DENISTY) * 1000 * (particle_radius / 100)**(FRACTAL_DIMENSION_AGGREGATE - 1) * rs_3_minus_d / (18 * mu) * 100  # cm/s
 
     Ws_rk = cm_per_s_TO_m_per_day(Ws_cms)
-    rey = calculate_reynolds_number(Ws_cms, viscosity=DEFAULT_VISCOSITY, particle_radius=particle_radius) # unitless
+    rey = calculate_reynolds_number(Ws_cms, viscosity=DEFAULT_VISCOSITY, particle_radius=particle_radius) # unitless ?? should this be with cm/s or m/d?
     sherwood_nu = calculate_sherwood_number(schmidt_number, rey)
     diffloss = calculate_diffloss_FIXME(sherwood_nu, particle_radius=particle_radius, diffusion=GLUCOSE_DIFFUSION)  # m3/day/particle
 
@@ -203,34 +196,7 @@ def calculate_pseudo_steady_state_mom(diffloss, consumption, production, kmom=K_
     return x
 
 
-def calculate_density_based_sinking_rate(particle_radius, rs_3_minus_d):
-    fixme = particle_radius/100
-    density_diff = DEFAULT_PARTICLE_DENSITY-SEAWATER_DENISTY
-    ## FIXME BREAK UP
-    w_aggregate=GRAVITY*PARTICLE_GEOMETRY*density_diff*1000*fixme**(FRACTAL_DIMENSION_AGGREGATE-1)*rs_3_minus_d/(18*mu)*100 # cm/s, Omand 2020, POM Note4 Trang, Sinking rate based on density at certain depth and based on the change of fluid density at depth
-    return cm_per_s_TO_m_per_day(w_aggregate)
-                                                      
-
-def calculate_sinking_rate_for_solid_particle(particle_radius, particle_density=None, fluid_density=SEAWATER_DENISTY):
-    if not particle_density:
-        particle_density = CONFIG["particle_density"]
-    fixme = particle_radius/100
-    density_diff = particle_density-fluid_density
-    ## FIXME BREAK UP
-    w_smallpa=GRAVITY*PARTICLE_GEOMETRY*density_diff*1000*fixme**(FRACTAL_DIMENSTION_SMALL_PARTICLE-1)/(18*mu)*100 #cm/s, Sinking rate for solid particle fraction dimension D=3 aka a_s^(D-3)=1
-    return cm_per_s_TO_m_per_day(w_smallpa)
-
-def calculate_particle_sinking_rate(cutoff, particle_radius, rs_3_minus_d): 
-    """
-    particle_radius: cm
-    Output as m/day
-    small particles are calculated as solid/with default particle density, larger aggregates are calculated based on rs_3_minus_d ??
-    """
-    if particle_radius <= cutoff:
-        return calculate_sinking_rate_for_solid_particle(particle_radius)
-    else:
-        return calculate_density_based_sinking_rate(particle_radius, rs_3_minus_d)
-    
+  
 
 # # f -> calculate_fraction_POM_in_aggregate
 # def calculate_fraction_POM_in_aggregate(rs_3_minus_d, cut_off, Af=PARTICLE_GEOMETRY, fractal_dimension=FRACTAL_DIMENSION_AGGREGATE, particle_radius=DEFAULT_PARTICLE_RADIUS):
